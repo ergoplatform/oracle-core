@@ -131,6 +131,7 @@ pub fn build_refresh_action(
         in_pool_box.get_box().clone(),
         in_refresh_box.get_box().clone(),
     ];
+    let mut in_buyback_box_id = None;
     let my_input_oracle_box_index: i32 = valid_in_oracle_boxes
         .iter()
         .position(|b| b.public_key() == my_oracle_pk)
@@ -156,6 +157,7 @@ pub fn build_refresh_action(
                 "Found reward tokens in buyback box and including it in the tx. Amount: {:?}",
                 buyback_reward_token.amount
             );
+            in_buyback_box_id = Some(buyback_box.get_box().box_id());
             input_boxes.push(buyback_box.get_box().clone());
             let out_pool_box_w_buyback_rewards = build_out_pool_box(
                 &in_pool_box,
@@ -179,6 +181,7 @@ pub fn build_refresh_action(
     };
     input_boxes.append(&mut valid_in_oracle_raw_boxes);
     input_boxes.append(selection.boxes.as_vec().clone().as_mut());
+    let first_oracle_output_index = output_candidates.len() as i32;
     output_candidates.append(&mut out_oracle_boxes);
 
     let box_selection = BoxSelection {
@@ -198,11 +201,18 @@ pub fn build_refresh_action(
             .collect(),
     };
     b.set_context_extension(in_refresh_box.get_box().box_id(), in_refresh_box_ctx_ext);
+    if let Some(box_id) = in_buyback_box_id {
+        // action of the buyback contract: 0 is swap, 1 is top-up, any other value is give back
+        let in_buyback_box_ctx_ext = ContextExtension {
+            values: vec![(0, 2i32.into())].into_iter().collect(),
+        };
+        b.set_context_extension(box_id, in_buyback_box_ctx_ext);
+    }
     valid_in_oracle_boxes
         .iter()
         .enumerate()
         .for_each(|(idx, ob)| {
-            let outindex = (idx as i32 + 2).into(); // first two output boxes are pool box and refresh box
+            let outindex = (first_oracle_output_index + idx as i32).into();
             let ob_ctx_ext = ContextExtension {
                 values: vec![(0, outindex)].into_iter().collect(),
             };
@@ -411,6 +421,7 @@ mod tests {
     use crate::oracle_state::DataSourceError;
     use crate::oracle_types::EpochLength;
     use crate::pool_commands::test_utils::generate_token_ids;
+    use crate::pool_commands::test_utils::with_buyback_contract;
     use crate::pool_commands::test_utils::BuybackBoxSourceMock;
     use crate::pool_commands::test_utils::{
         make_datapoint_box, make_pool_box, make_wallet_unspent_box, PoolBoxMock,
@@ -665,7 +676,10 @@ mod tests {
         );
 
         let buyback_source = BuybackBoxSourceMock {
-            buyback_box: BuybackBoxWrapper::new(buyback_box, token_ids.reward_token_id.clone()),
+            buyback_box: BuybackBoxWrapper::new(
+                with_buyback_contract(buyback_box, &token_ids),
+                token_ids.reward_token_id.clone(),
+            ),
         };
 
         let (action_with_buyback, _) = build_refresh_action(
@@ -683,6 +697,10 @@ mod tests {
             Some(&buyback_source),
         )
         .unwrap();
+
+        let _signed_tx_with_buyback = mock_node_api
+            .sign_transaction(action_with_buyback.transaction_context.clone())
+            .unwrap();
 
         assert_eq!(
             action_with_buyback
