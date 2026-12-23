@@ -32,6 +32,7 @@ impl DataPointSource for ExternalScript {
         let datapoint_str =
             String::from_utf8(script_output.stdout).map_err(ExternalScriptError::from)?;
         datapoint_str
+            .trim()
             .parse::<i64>()
             .map_err(|e| DataPointSourceError::from(ExternalScriptError::from(e)))
             .map(Into::into)

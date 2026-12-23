@@ -183,6 +183,30 @@ mod tests {
     use super::*;
     use std::cell::Cell;
 
+    #[cfg(unix)]
+    #[test]
+    fn test_custom_script_output_with_newline() {
+        let script =
+            std::env::temp_dir().join(format!("oracle_core_echo_script_{}", std::process::id()));
+        // written by another process, so that this one has no open handle when it runs the file
+        let create = r#"printf '#!/bin/sh\necho 123\n' > "$0" && chmod +x "$0""#;
+        let status = std::process::Command::new("sh")
+            .args(["-c", create])
+            .arg(&script)
+            .status();
+        assert!(status.unwrap().success());
+        let source = RuntimeDataPointSource::new(
+            None,
+            Some(script.display().to_string()),
+            MinPriceSources::default(),
+            None,
+        )
+        .unwrap();
+        let datapoint = source.get_datapoint();
+        std::fs::remove_file(&script).unwrap();
+        assert_eq!(datapoint.unwrap(), Rate::from(123));
+    }
+
     #[test]
     fn test_rate_cache_reuses_within_ttl() {
         let cache = CachedRate::new(Duration::from_millis(50));
