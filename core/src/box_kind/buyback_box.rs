@@ -38,6 +38,7 @@ impl BuybackBoxWrapper {
             .as_ref()
             .unwrap()
             .get(1)
+            .filter(|token| token.token_id == self.reward_token_id.token_id())
             .map(|token| SpecToken {
                 token_id: RewardTokenId::from_token_id_unchecked(token.token_id),
                 amount: token.amount,

@@ -387,6 +387,7 @@ mod tests {
 
     use ergo_lib::chain::ergo_state_context::ErgoStateContext;
     use ergo_lib::chain::transaction::TxId;
+    use ergo_lib::ergo_chain_types::Digest32;
     use ergo_lib::ergo_chain_types::EcPoint;
     use ergo_lib::ergotree_interpreter::sigma_protocol::private_input::DlogProverInput;
     use ergo_lib::ergotree_ir::chain::address::{AddressEncoder, NetworkPrefix};
@@ -644,6 +645,51 @@ mod tests {
         ));
 
         let buyback_token_id = force_any_val();
+
+        let buyback_box_with_other_token = make_wallet_unspent_box(
+            secret.public_image(),
+            *BASE_FEE,
+            Some(
+                vec![
+                    Token::from((buyback_token_id, 1u64.try_into().unwrap())),
+                    Token::from((
+                        Digest32::from([0xAA; 32]).into(),
+                        100u64.try_into().unwrap(),
+                    )),
+                ]
+                .try_into()
+                .unwrap(),
+            ),
+        );
+        let (action_without_buyback, _) = build_refresh_action(
+            &pool_box_mock,
+            &refresh_box_mock,
+            &(DatapointSourceMock {
+                datapoints: in_oracle_boxes.clone(),
+            }),
+            5,
+            MinDatapoints(4),
+            mock_node_api,
+            height,
+            oracle_address.clone(),
+            change_address.address(),
+            Some(&BuybackBoxSourceMock {
+                buyback_box: BuybackBoxWrapper::new(
+                    buyback_box_with_other_token.clone(),
+                    token_ids.reward_token_id.clone(),
+                ),
+            }),
+        )
+        .unwrap();
+        assert!(
+            action_without_buyback
+                .transaction_context
+                .spending_tx
+                .inputs
+                .iter()
+                .all(|input| input.box_id != buyback_box_with_other_token.box_id()),
+            "buyback box without the reward token of the pool should not be spent"
+        );
 
         let buyback_box = make_wallet_unspent_box(
             secret.public_image(),
