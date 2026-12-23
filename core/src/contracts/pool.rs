@@ -220,7 +220,7 @@ impl PoolContractParameters {
             .try_extract_into::<TokenId>()?;
 
         let _update_nft = ergo_tree
-            .get_constant(refresh_nft_index)
+            .get_constant(update_nft_index)
             .map_err(|_| PoolContractParametersError::NoUpdateNftId)?
             .ok_or(PoolContractParametersError::NoUpdateNftId)?
             .try_extract_into::<TokenId>()?;
@@ -249,6 +249,20 @@ mod tests {
     use crate::pool_commands::test_utils::generate_token_ids;
 
     use super::*;
+
+    #[test]
+    fn test_wrong_update_nft_index() {
+        let parameters = PoolContractParameters::default();
+        let res = PoolContractParameters::checked_load(
+            parameters.ergo_tree_bytes(),
+            parameters.refresh_nft_index(),
+            100,
+        );
+        assert!(matches!(
+            res,
+            Err(PoolContractParametersError::NoUpdateNftId)
+        ));
+    }
 
     #[test]
     fn test_constant_parsing() {
