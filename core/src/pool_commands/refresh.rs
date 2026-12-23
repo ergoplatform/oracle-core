@@ -151,7 +151,11 @@ pub fn build_refresh_action(
     let mut output_candidates = vec![out_pool_box, out_refresh_box];
     if let Some(buyback_box) = in_buyback_box_opt {
         log::debug!("Found buyback box id {:?}", buyback_box.get_box().box_id());
-        if let Some(buyback_reward_token) = buyback_box.reward_token() {
+        // one reward token has to stay in the buyback box
+        if let Some(buyback_reward_token) = buyback_box
+            .reward_token()
+            .filter(|token| *token.amount.as_u64() > 1)
+        {
             log::debug!(
                 "Found reward tokens in buyback box and including it in the tx. Amount: {:?}",
                 buyback_reward_token.amount
@@ -174,7 +178,7 @@ pub fn build_refresh_action(
             // should be at index 2 (checked in the contract of the buyback input box)
             output_candidates.push(out_buyback_box);
         } else {
-            log::debug!("No reward tokens in buyback box");
+            log::debug!("No reward tokens to take from buyback box");
         }
     };
     input_boxes.append(&mut valid_in_oracle_raw_boxes);
@@ -642,6 +646,51 @@ mod tests {
                 expected: _,
             }
         ));
+
+        let buyback_box_with_one_reward_token = make_wallet_unspent_box(
+            secret.public_image(),
+            *BASE_FEE,
+            Some(
+                vec![
+                    Token::from((force_any_val(), 1u64.try_into().unwrap())),
+                    Token::from((
+                        token_ids.reward_token_id.token_id(),
+                        1u64.try_into().unwrap(),
+                    )),
+                ]
+                .try_into()
+                .unwrap(),
+            ),
+        );
+        let (action_without_buyback, _) = build_refresh_action(
+            &pool_box_mock,
+            &refresh_box_mock,
+            &(DatapointSourceMock {
+                datapoints: in_oracle_boxes.clone(),
+            }),
+            5,
+            MinDatapoints(4),
+            mock_node_api,
+            height,
+            oracle_address.clone(),
+            change_address.address(),
+            Some(&BuybackBoxSourceMock {
+                buyback_box: BuybackBoxWrapper::new(
+                    buyback_box_with_one_reward_token.clone(),
+                    token_ids.reward_token_id.clone(),
+                ),
+            }),
+        )
+        .unwrap();
+        assert!(
+            action_without_buyback
+                .transaction_context
+                .spending_tx
+                .inputs
+                .iter()
+                .all(|input| input.box_id != buyback_box_with_one_reward_token.box_id()),
+            "buyback box with one reward token should not be spent"
+        );
 
         let buyback_token_id = force_any_val();
 
