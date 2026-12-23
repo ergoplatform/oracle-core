@@ -125,6 +125,26 @@ pub(crate) fn make_pool_box(
     pool_contract_parameters: &PoolContractParameters,
     token_ids: &TokenIds,
 ) -> PoolBoxWrapper {
+    make_pool_box_with_reward_tokens(
+        datapoint,
+        epoch_counter,
+        value,
+        creation_height,
+        pool_contract_parameters,
+        token_ids,
+        100,
+    )
+}
+
+pub(crate) fn make_pool_box_with_reward_tokens(
+    datapoint: i64,
+    epoch_counter: EpochCounter,
+    value: BoxValue,
+    creation_height: BlockHeight,
+    pool_contract_parameters: &PoolContractParameters,
+    token_ids: &TokenIds,
+    reward_token_amount: u64,
+) -> PoolBoxWrapper {
     let pool_contract_inputs = PoolContractInputs::build_with(
         pool_contract_parameters.clone(),
         token_ids.refresh_nft_token_id.clone(),
@@ -143,7 +163,7 @@ pub(crate) fn make_pool_box(
         )),
         Token::from((
             token_ids.reward_token_id.token_id(),
-            100u64.try_into().unwrap(),
+            reward_token_amount.try_into().unwrap(),
         )),
     ]
     .try_into()
