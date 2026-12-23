@@ -240,4 +240,31 @@ mod tests {
         assert_eq!(with(Some("cfg-key")), Some("cfg-key".to_string()));
         std::env::remove_var("LCW_API_KEY");
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_custom_script_exit_status() {
+        let script =
+            std::env::temp_dir().join(format!("oracle_core_failing_script_{}", std::process::id()));
+        // written by another process, so that this one has no open handle when it runs the file
+        let create = r#"printf '#!/bin/sh\nprintf 123\necho no price >&2\nexit 1\n' > "$0" && chmod +x "$0""#;
+        let status = std::process::Command::new("sh")
+            .args(["-c", create])
+            .arg(&script)
+            .status();
+        assert!(status.unwrap().success());
+        let source = RuntimeDataPointSource::new(
+            None,
+            Some(script.display().to_string()),
+            MinPriceSources::default(),
+            None,
+        )
+        .unwrap();
+        let datapoint = source.get_datapoint();
+        std::fs::remove_file(&script).unwrap();
+        assert_eq!(
+            datapoint.unwrap_err().to_string(),
+            "external script error: external script failed, exit status: 1: no price"
+        );
+    }
 }
