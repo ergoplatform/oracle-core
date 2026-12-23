@@ -24,16 +24,29 @@ async fn get_btc_nanoerg_coinpaprika(
 async fn get_btc_nanoerg_bitpanda() -> Result<AssetsExchangeRate<Btc, NanoErg>, DataPointSourceError>
 {
     Ok(convert_rate(
-        coinpaprika::get_usd_nanoerg().await?,
+        bitpanda::get_usd_nanoerg().await?,
         bitpanda::get_btc_usd().await?,
     ))
 }
 
 #[cfg(test)]
 mod test {
+    use super::bitpanda;
     use super::coingecko;
+    use super::convert_rate;
     use super::get_btc_nanoerg_bitpanda;
     use super::get_btc_nanoerg_coinpaprika;
+
+    #[test]
+    fn test_btc_nanoerg_bitpanda_uses_bitpanda_prices() {
+        let expected = convert_rate(
+            tokio_test::block_on(bitpanda::get_usd_nanoerg()).unwrap(),
+            tokio_test::block_on(bitpanda::get_btc_usd()).unwrap(),
+        );
+        let rate = tokio_test::block_on(get_btc_nanoerg_bitpanda()).unwrap();
+        assert_eq!(rate.rate, expected.rate);
+    }
+
     #[test]
     fn test_btc_nanoerg_combined() {
         let combined = tokio_test::block_on(get_btc_nanoerg_coinpaprika()).unwrap();
