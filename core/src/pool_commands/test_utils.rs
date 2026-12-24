@@ -16,6 +16,7 @@ use ergo_lib::ergotree_ir::chain::token::Token;
 use ergo_lib::ergotree_ir::ergo_tree::ErgoTree;
 use ergo_lib::ergotree_ir::mir::constant::Constant;
 use ergo_lib::ergotree_ir::mir::expr::Expr;
+use ergo_lib::ergotree_ir::serialization::SigmaSerializable;
 use ergo_lib::ergotree_ir::sigma_protocol::sigma_boolean::ProveDlog;
 use sigma_test_util::force_any_val;
 
@@ -243,6 +244,36 @@ pub(crate) fn make_wallet_unspent_box(
         1,
         force_any_val::<TxId>(),
         0,
+    )
+    .unwrap()
+}
+
+/// Returns the box with the buyback contract that is used on mainnet and the token ids of the test pool.
+/// The tree is from the box 3307040bc2c48186bd0483a27c286dbee782d7643793832ce82b98193939cb1e.
+pub(crate) fn with_buyback_contract(b: ErgoBox, token_ids: &TokenIds) -> ErgoBox {
+    let ergo_tree_bytes = base16::decode("10250400040004020402040204000e20d1c9e20657b4e37de3cd279a994266db34b18e6e786371832ad014fd46583198040404000400040004020e207ba2a85fdb302a181578b1f64cb4a533d89b3f8de4159efece75da41041537f90500040405c80105d20104000402040404040402040004000400040204000e203c45f29a5165b030fdb5eaf5d81f8108f9d8f507b31487dd51f4ae08fe07cf4a0400040204020502043c04000e206183680b1c4caaf8ede8c60dc5128e38417bc5b656321388b22baa43a9d150c201000404d801d601e4e30004959372017300d808d602b2a4730100d603db63087202d604b2a5730200d605db63087204d606db6308a7d607998cb27205730300028cb2720673040002d60899c1a7c17204d609c17202d1ededed938cb27203730500017306afb4a57307b1a5d9010a6393b1db6308720a7308eded938cb27205730900018cb27206730a0001938cb27205730b0001730c93c27204c2a7eded917207730d9072089c9d9c9d72098cb27203730e00027207730f73109399c1b2a573110072097208959372017312d801d602b2a5731300d1eded93db63087202db6308a793c27202c2a78fc1a7c17202d806d602b2a5731400d603db63087202d604db6308a7d605b27204731500d606b2a4731600d607db63087206d1edededed93b27203731700b27204731800938cb27203731900018c72050193c27202c2a793c1a7c17202ed938cb27207731a0001731b928cb2db6308b2a5731c00731d0002999a8cb27207731e0002998c720502731f7e9cb1b5a4d901086395e6c672080605eded928cc772080199a37320938cb2db6308720873210001732293e4c672080504e4c6720605047323732405").unwrap();
+    let pool_nft_index = 27;
+    let oracle_token_id_index = 34;
+    let ergo_tree = ErgoTree::sigma_parse_bytes(&ergo_tree_bytes)
+        .unwrap()
+        .with_constant(
+            pool_nft_index,
+            token_ids.pool_nft_token_id.token_id().into(),
+        )
+        .unwrap()
+        .with_constant(
+            oracle_token_id_index,
+            token_ids.oracle_token_id.token_id().into(),
+        )
+        .unwrap();
+    ErgoBox::new(
+        b.value,
+        ergo_tree,
+        b.tokens,
+        b.additional_registers,
+        b.creation_height,
+        b.transaction_id,
+        b.index,
     )
     .unwrap()
 }
