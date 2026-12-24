@@ -119,7 +119,7 @@ pub async fn get_usd_nanoerg() -> Result<AssetsExchangeRate<Usd, NanoErg>, DataP
 #[cfg(test)]
 pub async fn get_usd_nanoerg() -> Result<AssetsExchangeRate<Usd, NanoErg>, DataPointSourceError> {
     // Convert from price Erg/USD to nanoErgs per 1 USD
-    let nanoerg_per_usd = NanoErg::from_erg(1.0 / 1.669);
+    let nanoerg_per_usd = NanoErg::from_erg(1.0 / 1.672);
     let rate = AssetsExchangeRate {
         per1: Usd {},
         get: NanoErg {},
