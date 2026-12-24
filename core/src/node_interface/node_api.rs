@@ -230,19 +230,14 @@ impl NodeApi {
         let mut unspent_boxes: Vec<ErgoBox> = vec![];
         let mut offset = 0;
         loop {
-            let boxes = self
+            let mut boxes = self
                 .node
-                .unspent_boxes_by_token_id(token_id, offset, default_limit);
-            if boxes.is_ok() {
-                let mut boxes_clone = boxes.unwrap().clone();
-                if boxes_clone.is_empty() {
-                    break;
-                }
-                unspent_boxes.append(&mut boxes_clone);
-                offset += default_limit;
-            } else {
+                .unspent_boxes_by_token_id(token_id, offset, default_limit)?;
+            if boxes.is_empty() {
                 break;
             }
+            unspent_boxes.append(&mut boxes);
+            offset += default_limit;
         }
         log::trace!(
             "get_unspent_boxes_by_token_id for token: {:#?} and found {:#?} boxes",
@@ -327,4 +322,20 @@ pub enum NodeApiError {
     NodeInterfaceError(#[from] NodeError),
     #[error("Wallet error: {0}")]
     WalletError(#[from] WalletError),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sigma_test_util::force_any_val;
+
+    #[test]
+    fn test_token_boxes_node_unreachable() {
+        // nothing can listen on port 0
+        let node_api = NodeApi::new(&"http://127.0.0.1:0".parse().unwrap());
+        assert!(matches!(
+            node_api.get_all_unspent_boxes_by_token_id(&force_any_val()),
+            Err(NodeApiError::NodeInterfaceError(NodeError::NodeUnreachable))
+        ));
+    }
 }
