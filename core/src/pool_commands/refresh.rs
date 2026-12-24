@@ -62,6 +62,8 @@ pub enum RefreshActionError {
     ErgoBoxCandidateBuilderError(#[from] ErgoBoxCandidateBuilderError),
     #[error("failed to found my own oracle box in the filtered posted oracle boxes")]
     MyOracleBoxNoFound,
+    #[error("not enough reward tokens for the refresh: available {available}, needed {needed}")]
+    NotEnoughRewardTokens { available: u64, needed: u64 },
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -147,8 +149,8 @@ pub fn build_refresh_action(
         valid_in_oracle_boxes.len()
     );
 
-    let out_pool_box = build_out_pool_box(&in_pool_box, height, rate, reward_decrement, None)?;
-    let mut output_candidates = vec![out_pool_box, out_refresh_box];
+    let mut buyback_reward = None;
+    let mut output_candidates = vec![out_refresh_box];
     if let Some(buyback_box) = in_buyback_box_opt {
         log::debug!("Found buyback box id {:?}", buyback_box.get_box().box_id());
         if let Some(buyback_reward_token) = buyback_box.reward_token() {
@@ -157,26 +159,21 @@ pub fn build_refresh_action(
                 buyback_reward_token.amount
             );
             input_boxes.push(buyback_box.get_box().clone());
-            let out_pool_box_w_buyback_rewards = build_out_pool_box(
-                &in_pool_box,
-                height,
-                rate,
-                reward_decrement,
-                Some(
-                    (buyback_reward_token.amount.as_u64() - 1)
-                        .try_into()
-                        .unwrap(),
-                ),
-            )?;
+            buyback_reward = Some(
+                (buyback_reward_token.amount.as_u64() - 1)
+                    .try_into()
+                    .unwrap(),
+            );
             let out_buyback_box = buyback_box.new_with_one_reward_token(height);
-            output_candidates.remove(0);
-            output_candidates.insert(0, out_pool_box_w_buyback_rewards);
             // should be at index 2 (checked in the contract of the buyback input box)
             output_candidates.push(out_buyback_box);
         } else {
             log::debug!("No reward tokens in buyback box");
         }
     };
+    let out_pool_box =
+        build_out_pool_box(&in_pool_box, height, rate, reward_decrement, buyback_reward)?;
+    output_candidates.insert(0, out_pool_box);
     input_boxes.append(&mut valid_in_oracle_raw_boxes);
     input_boxes.append(selection.boxes.as_vec().clone().as_mut());
     output_candidates.append(&mut out_oracle_boxes);
@@ -307,15 +304,16 @@ fn build_out_pool_box(
 ) -> Result<ErgoBoxCandidate, RefreshActionError> {
     let new_epoch_counter = EpochCounter(in_pool_box.epoch_counter().0 + 1);
     let reward_token = in_pool_box.reward_token();
-    let decremented = reward_token
-        .amount
-        .checked_sub(&reward_decrement.try_into().unwrap())
-        .unwrap();
-    let new_reward_amount = if let Some(buyback_reward) = buyback_reward {
-        decremented.checked_add(&buyback_reward).unwrap()
-    } else {
-        decremented
-    };
+    let available =
+        *reward_token.amount.as_u64() + buyback_reward.map_or(0, |amount| *amount.as_u64());
+    // one reward token has to stay in the pool box
+    if available <= reward_decrement {
+        return Err(RefreshActionError::NotEnoughRewardTokens {
+            available,
+            needed: reward_decrement + 1,
+        });
+    }
+    let new_reward_amount = (available - reward_decrement).try_into().unwrap();
     let new_reward_token: SpecToken<RewardTokenId> = SpecToken {
         token_id: reward_token.token_id,
         amount: new_reward_amount,
@@ -413,7 +411,8 @@ mod tests {
     use crate::pool_commands::test_utils::generate_token_ids;
     use crate::pool_commands::test_utils::BuybackBoxSourceMock;
     use crate::pool_commands::test_utils::{
-        make_datapoint_box, make_pool_box, make_wallet_unspent_box, PoolBoxMock,
+        make_datapoint_box, make_pool_box, make_pool_box_with_reward_tokens,
+        make_wallet_unspent_box, PoolBoxMock,
     };
     use crate::pool_config::TokenIds;
     use crate::spec_token::TokenIdKind;
@@ -678,7 +677,7 @@ mod tests {
             MinDatapoints(4),
             mock_node_api,
             height,
-            oracle_address,
+            oracle_address.clone(),
             change_address.address(),
             Some(&buyback_source),
         )
@@ -748,7 +747,57 @@ mod tests {
                 .as_u64(),
             &189,
             "reward tokens should be added to the pool box"
-        )
+        );
+
+        // the refresh needs 10 reward tokens, the pool box has 5
+        let pool_box_with_few_rewards = PoolBoxMock {
+            pool_box: make_pool_box_with_reward_tokens(
+                200,
+                pool_box_epoch_id,
+                *BASE_FEE,
+                height - EpochLength(32),
+                &pool_contract_parameters,
+                &token_ids,
+                5,
+            ),
+        };
+        let refresh_with_few_rewards = |buyback_source: Option<&dyn BuybackBoxSource>| {
+            build_refresh_action(
+                &pool_box_with_few_rewards,
+                &refresh_box_mock,
+                &(DatapointSourceMock {
+                    datapoints: in_oracle_boxes.clone(),
+                }),
+                5,
+                MinDatapoints(4),
+                mock_node_api,
+                height,
+                oracle_address.clone(),
+                change_address.address(),
+                buyback_source,
+            )
+        };
+        assert!(matches!(
+            refresh_with_few_rewards(None).unwrap_err(),
+            RefreshActionError::NotEnoughRewardTokens {
+                available: 5,
+                needed: 11
+            }
+        ));
+        let (action, _) = refresh_with_few_rewards(Some(&buyback_source)).unwrap();
+        let output_candidates = &action.transaction_context.spending_tx.output_candidates;
+        assert_eq!(
+            output_candidates
+                .first()
+                .tokens
+                .as_ref()
+                .unwrap()
+                .get(1)
+                .unwrap()
+                .amount
+                .as_u64(),
+            &94
+        );
     }
 
     #[test]
