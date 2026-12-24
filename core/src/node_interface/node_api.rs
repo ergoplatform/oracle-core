@@ -6,7 +6,7 @@ use ergo_lib::ergotree_ir::chain::ergo_box::box_value::BoxValue;
 use ergo_lib::ergotree_ir::chain::ergo_box::ErgoBox;
 use ergo_lib::ergotree_ir::chain::token::{Token, TokenId};
 use ergo_lib::wallet::box_selector::{
-    BoxSelection, BoxSelector, BoxSelectorError, ErgoBoxAssets, SimpleBoxSelector,
+    BoxSelector, BoxSelectorError, ErgoBoxAssets, SimpleBoxSelector,
 };
 use ergo_lib::wallet::signing::TransactionContext;
 use ergo_lib::wallet::{Wallet, WalletError};
@@ -134,11 +134,17 @@ impl NodeApi {
         let box_selector = SimpleBoxSelector::new();
         let mut unspent_boxes: Vec<ErgoBox> = vec![];
         let mut offset = 0;
-        let mut selection: Option<Result<BoxSelection<ErgoBox>, BoxSelectorError>> = None;
+        // the error that is returned when the address has no boxes
+        let mut selection = box_selector.select(
+            unspent_boxes.clone(),
+            target_balance,
+            target_tokens.as_slice(),
+        );
         loop {
             let boxes = self
                 .node
-                .unspent_boxes_by_address(address, offset, default_limit);
+                .unspent_boxes_by_address(address, offset, default_limit)
+                .inspect_err(|e| log::error!("Failed to get unspent boxes of {address}: {e}"));
             if boxes.is_ok() {
                 let boxes_clone = boxes.unwrap().clone();
                 if boxes_clone.is_empty() {
@@ -164,7 +170,7 @@ impl NodeApi {
                     target_balance,
                     target_tokens.as_slice(),
                 );
-                selection = Some(local_selection.clone());
+                selection = local_selection.clone();
                 if local_selection.is_ok() {
                     break;
                 }
@@ -174,7 +180,7 @@ impl NodeApi {
             }
         }
         log::trace!("get_unspent_boxes_by_address_with_token_filter_option for address: {:#?} and found {:#?} boxes", address, unspent_boxes.len());
-        Ok(selection.unwrap()?.boxes.to_vec())
+        Ok(selection?.boxes.to_vec())
     }
 
     /// Get unspent boxes by address
@@ -188,11 +194,17 @@ impl NodeApi {
         let box_selector = SimpleBoxSelector::new();
         let mut unspent_boxes: Vec<ErgoBox> = vec![];
         let mut offset = 0;
-        let mut selection: Option<Result<BoxSelection<ErgoBox>, BoxSelectorError>> = None;
+        // the error that is returned when the address has no boxes
+        let mut selection = box_selector.select(
+            unspent_boxes.clone(),
+            target_balance,
+            target_tokens.as_slice(),
+        );
         loop {
             let boxes = self
                 .node
-                .unspent_boxes_by_address(address, offset, default_limit);
+                .unspent_boxes_by_address(address, offset, default_limit)
+                .inspect_err(|e| log::error!("Failed to get unspent boxes of {address}: {e}"));
             if boxes.is_ok() {
                 let mut boxes_clone = boxes.unwrap().clone();
                 if boxes_clone.is_empty() {
@@ -204,7 +216,7 @@ impl NodeApi {
                     target_balance,
                     target_tokens.as_slice(),
                 );
-                selection = Some(local_selection.clone());
+                selection = local_selection.clone();
                 if local_selection.is_ok() {
                     break;
                 }
@@ -218,7 +230,7 @@ impl NodeApi {
             address,
             unspent_boxes.len()
         );
-        Ok(selection.unwrap()?.boxes.to_vec())
+        Ok(selection?.boxes.to_vec())
     }
 
     /// Get unspent boxes by token id
